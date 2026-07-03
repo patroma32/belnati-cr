@@ -1,5 +1,5 @@
 /* Service worker — BèlNati CR (v1) */
-const CACHE = "belnati-cr-v2";
+const CACHE = "belnati-cr-v3";
 const SHELL = [
   "./",
   "./index.html",

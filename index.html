@@ -185,6 +185,25 @@
 
   footer{max-width:1180px;margin:0 auto 40px;padding:0 28px;font-size:.74rem;color:var(--gris)}
 
+  /* ---------- Mindmap projet ---------- */
+  .mm{display:flex;gap:18px;align-items:stretch}
+  .mm-racine{background:var(--fore);color:var(--creme);border-radius:10px;padding:16px 14px;min-width:130px;max-width:170px;display:flex;flex-direction:column;justify-content:center;gap:6px}
+  .mm-obj{font-weight:700;font-size:.95rem;font-family:Georgia,serif;line-height:1.3}
+  .mm-date{font-size:.75rem;opacity:.75}
+  .mm-branches{flex:1;display:flex;flex-direction:column;gap:14px;padding-left:18px;border-left:3px solid var(--ble)}
+  .mm-theme{position:relative;border:1px solid var(--ligne);border-radius:8px;background:var(--blanc);overflow:hidden}
+  .mm-theme::before{content:"";position:absolute;left:-18px;top:20px;width:18px;height:3px;background:var(--ble)}
+  .mm-titre{background:var(--ble-soft);color:var(--fore);font-weight:700;padding:8px 12px;font-size:.9rem}
+  .mm-bloc{padding:8px 12px;font-size:.84rem;border-top:1px solid var(--ligne)}
+  .mm-bloc>span{display:block;font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--gris);font-weight:700;margin-bottom:2px}
+  .mm-bloc ul{margin:2px 0 0 16px;padding:0}
+  @media(max-width:640px){
+    .mm{flex-direction:column}
+    .mm-racine{max-width:none}
+    .mm-branches{border-left:none;padding-left:0}
+    .mm-theme::before{display:none}
+  }
+
   /* ---------- Mobile / PWA ---------- */
   #btnInstaller{display:none;margin-left:auto}
   @media(max-width:640px){
@@ -302,6 +321,11 @@
         <input type="radio" name="format" value="narratif">
         <strong>Synthèse narrative</strong>
         <span>Résumé fluide en paragraphes, idéal pour diffusion rapide</span>
+      </label>
+      <label id="lblProjet">
+        <input type="radio" name="format" value="projet">
+        <strong>Synthèse projet · mindmap</strong>
+        <span>Carte mentale par thème : problématique → décisions → actions (quoi, qui, quand, budget)</span>
       </label>
     </div>
 
@@ -527,8 +551,9 @@ $("btnTranscrire").onclick = async ()=>{
 /* ================= Choix du format ================= */
 document.querySelectorAll('input[name=format]').forEach(r=>{
   r.onchange = ()=>{
-    $("lblFormel").classList.toggle("choisi", r.value==="formel" && r.checked);
-    $("lblNarratif").classList.toggle("choisi", r.value==="narratif" && r.checked);
+    document.querySelectorAll('.formats label').forEach(l=>{
+      l.classList.toggle('choisi', l.querySelector('input').checked);
+    });
   };
 });
 
@@ -547,8 +572,9 @@ $("btnGenerer").onclick = async ()=>{
   if(dateR) contexte += "Date : " + dateR.split("-").reverse().join("/") + "\n";
   if(participants) contexte += "Participants : " + participants + "\n";
 
-  const consignes = format==="formel"
-    ? `Rédige un COMPTE RENDU FORMEL de réunion en Markdown, en français, avec exactement cette structure :
+  let consignes, finPrompt;
+  if(format==="formel"){
+    consignes = `Rédige un COMPTE RENDU FORMEL de réunion en Markdown, en français, avec exactement cette structure :
 # Compte rendu de réunion
 Bloc d'en-tête (objet, date, participants — utilise les informations fournies, sinon déduis-les de la transcription, sinon indique « à compléter »).
 ## Points abordés
@@ -559,10 +585,20 @@ Liste des décisions actées (uniquement ce qui a été réellement décidé).
 Tableau Markdown à 3 colonnes : Action | Responsable | Échéance. Si un responsable ou une échéance n'est pas mentionné, écris « à définir ».
 ## Points en suspens
 Questions ouvertes ou sujets reportés, s'il y en a.
-Style : professionnel, factuel, concis. Ne rien inventer qui ne figure pas dans la transcription.`
-    : `Rédige une SYNTHÈSE NARRATIVE de cette réunion en Markdown, en français :
+Style : professionnel, factuel, concis. Ne rien inventer qui ne figure pas dans la transcription.`;
+    finPrompt = "Réponds UNIQUEMENT avec le compte rendu en Markdown, sans préambule ni commentaire.";
+  } else if(format==="narratif"){
+    consignes = `Rédige une SYNTHÈSE NARRATIVE de cette réunion en Markdown, en français :
 # Synthèse de réunion
 Une courte ligne d'en-tête (objet et date si connus), puis 3 à 6 paragraphes fluides qui restituent le déroulé, les échanges principaux, les décisions et les prochaines étapes. Termine par un court paragraphe « En résumé ». Style : clair, professionnel, agréable à lire. Ne rien inventer.`;
+    finPrompt = "Réponds UNIQUEMENT avec le compte rendu en Markdown, sans préambule ni commentaire.";
+  } else {
+    consignes = `Analyse cette transcription de réunion dans une logique de GESTION DE PROJET et structure-la par thèmes.
+Réponds UNIQUEMENT avec un objet JSON valide (aucun texte avant ou après, aucune balise Markdown, pas de \`\`\`) respectant exactement ce schéma :
+{"objet":"objet de la réunion","date":"date si connue sinon vide","themes":[{"theme":"titre court du thème","problematique":"la question ou le problème posé en une phrase","decisions":["décision réellement actée"],"actions":[{"quoi":"tâche concrète","qui":"responsable","quand":"échéance","budget":"montant ou moyens"}]}]}
+Règles strictes : un élément de "themes" par sujet réellement abordé ; toutes les valeurs en français ; si une information (qui, quand, budget) n'est pas mentionnée dans la transcription, écris "à définir" ; ne rien inventer ; si un thème n'a ni décision ni action, laisse les tableaux vides [].`;
+    finPrompt = "Réponds UNIQUEMENT avec le JSON, rien d'autre.";
+  }
 
   $("btnGenerer").disabled = true;
   statut("statutCR","Rédaction du compte rendu en cours…","info",true);
@@ -578,7 +614,7 @@ Une courte ligne d'en-tête (objet et date si connus), puis 3 à 6 paragraphes f
         messages:[{ role:"user", content:
           consignes + "\n\n" +
           (contexte ? "INFORMATIONS FOURNIES PAR L'ORGANISATEUR :\n" + contexte + "\n" : "") +
-          "TRANSCRIPTION BRUTE DE LA RÉUNION :\n<<<\n" + transcript + "\n>>>\n\nRéponds UNIQUEMENT avec le compte rendu en Markdown, sans préambule ni commentaire."
+          "TRANSCRIPTION BRUTE DE LA RÉUNION :\n<<<\n" + transcript + "\n>>>\n\n" + finPrompt
         }]
       })
     });
@@ -587,9 +623,20 @@ Une courte ligne d'en-tête (objet et date si connus), puis 3 à 6 paragraphes f
     const texte = (data.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("\n").trim();
     if(!texte) throw new Error("Réponse vide de l'API.");
 
-    markdownBrut = texte;
     $("resultat").classList.remove("vide");
-    $("resultat").innerHTML = mdVersHtml(texte);
+    if(format==="projet"){
+      let projet;
+      try{
+        projet = JSON.parse(texte.replace(/```json|```/g,"").trim());
+      }catch(_){
+        throw new Error("La structuration a échoué (réponse mal formée). Relancez la génération.");
+      }
+      markdownBrut = mdDepuisProjet(projet);
+      $("resultat").innerHTML = rendreMindmap(projet);
+    } else {
+      markdownBrut = texte;
+      $("resultat").innerHTML = mdVersHtml(texte);
+    }
     ["btnCopier","btnTelecharger","btnImprimer"].forEach(id=>$(id).disabled=false);
     statut("statutCR","Compte rendu généré. Relisez-le, puis copiez, téléchargez ou imprimez.","info");
   } catch(err){
@@ -598,6 +645,52 @@ Une courte ligne d'en-tête (objet et date si connus), puis 3 à 6 paragraphes f
     $("btnGenerer").disabled = false;
   }
 };
+
+/* ================= Rendu mindmap projet ================= */
+function rendreMindmap(d){
+  let h = '<div class="mm">';
+  h += '<div class="mm-racine"><div class="mm-obj">' + echap(d.objet || $("metaObjet").value || "Réunion") + '</div>';
+  const dt = d.date || ($("metaDate").value ? $("metaDate").value.split("-").reverse().join("/") : "");
+  if(dt) h += '<div class="mm-date">' + echap(dt) + '</div>';
+  h += '</div><div class="mm-branches">';
+  (d.themes||[]).forEach((t,i)=>{
+    h += '<div class="mm-theme">';
+    h += '<div class="mm-titre">' + (i+1) + '. ' + echap(t.theme || "Thème") + '</div>';
+    if(t.problematique) h += '<div class="mm-bloc"><span>Problématique</span>' + echap(t.problematique) + '</div>';
+    if(Array.isArray(t.decisions) && t.decisions.length)
+      h += '<div class="mm-bloc"><span>Décisions</span><ul>' + t.decisions.map(x=>'<li>'+echap(x)+'</li>').join('') + '</ul></div>';
+    if(Array.isArray(t.actions) && t.actions.length){
+      h += '<div class="mm-bloc"><span>Actions</span></div>';
+      h += '<table><tr><th>Quoi</th><th>Qui</th><th>Quand</th><th>Budget</th></tr>';
+      t.actions.forEach(a=>{
+        h += '<tr><td>'+echap(a.quoi||"")+'</td><td>'+echap(a.qui||"à définir")+'</td><td>'+echap(a.quand||"à définir")+'</td><td>'+echap(a.budget||"à définir")+'</td></tr>';
+      });
+      h += '</table>';
+    }
+    h += '</div>';
+  });
+  h += '</div></div>';
+  return h;
+}
+
+function mdDepuisProjet(d){
+  let md = "# Synthèse projet — " + (d.objet || $("metaObjet").value || "Réunion");
+  const dt = d.date || ($("metaDate").value ? $("metaDate").value.split("-").reverse().join("/") : "");
+  if(dt) md += " (" + dt + ")";
+  md += "\n";
+  (d.themes||[]).forEach((t,i)=>{
+    md += "\n## " + (i+1) + ". " + (t.theme||"Thème") + "\n\n";
+    if(t.problematique) md += "**Problématique :** " + t.problematique + "\n\n";
+    if(Array.isArray(t.decisions) && t.decisions.length)
+      md += "**Décisions :**\n" + t.decisions.map(x=>"- "+x).join("\n") + "\n\n";
+    if(Array.isArray(t.actions) && t.actions.length){
+      md += "**Actions :**\n\n| Quoi | Qui | Quand | Budget |\n|---|---|---|---|\n";
+      t.actions.forEach(a=> md += "| "+(a.quoi||"")+" | "+(a.qui||"à définir")+" | "+(a.quand||"à définir")+" | "+(a.budget||"à définir")+" |\n");
+      md += "\n";
+    }
+  });
+  return md;
+}
 
 /* ================= Mini convertisseur Markdown → HTML ================= */
 function echap(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
